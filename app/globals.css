@@ -29,3 +29,10 @@ button,input,select{font:inherit}.shell{max-width:1180px;margin:auto;padding:28p
 .export-actions{display:grid;gap:9px}
 .export-actions .primary,.export-actions .ghost{display:flex;align-items:center;justify-content:center;gap:8px}
 .download-link{display:flex;align-items:center;justify-content:center;gap:8px;padding:13px;border:1px solid #5b4b86;border-radius:12px;color:#e6d9ff;text-decoration:none;font-weight:800;font-size:13px;background:#211936}
+
+/* Editor de clipes estilo timeline */
+.editor-heading{font-size:15px;margin:22px 0 8px;color:#eee7ff}
+.timeline-head{display:flex;justify-content:space-between;gap:12px;margin-top:18px;color:#d9caff;font-size:12px;font-weight:700}
+.timeline{width:100%;accent-color:#a66bff;cursor:pointer;margin:10px 0 14px}
+.timeline-actions{margin:8px 0 14px}
+.timeline-actions .ghost{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:0}
