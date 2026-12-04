@@ -13,6 +13,7 @@ export default function Home() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const animationFrameRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!gameFile) { setGameUrl(""); return; }
@@ -78,19 +79,39 @@ export default function Home() {
     chunksRef.current = [];
     recorder.ondataavailable = (event) => { if (event.data.size) chunksRef.current.push(event.data); };
     recorder.onstop = () => {
+      if (animationFrameRef.current !== null) {
+        cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
+      }
       const blob = new Blob(chunksRef.current, { type: "video/webm" });
       setOutputUrl(URL.createObjectURL(blob));
       setStatus("Clipe criado! Baixe o arquivo abaixo. Formato atual: WebM.");
       setRecording(false);
     };
     recorderRef.current = recorder;
-    recorder.start();
+    recorder.start(1000);
     setRecording(true);
-    setStatus("Gravando a composição em tempo real. Deixe o vídeo rodar até o ponto desejado e clique em Parar.");
-    video.play().catch(() => setStatus("Clique em play no vídeo para iniciar a reprodução."));
+    setStatus("Gravando em tempo real. Mantenha esta aba aberta e em primeiro plano até terminar.");
+    const renderFrame = () => {
+      drawComposition();
+      if (recorderRef.current?.state === "recording") {
+        animationFrameRef.current = requestAnimationFrame(renderFrame);
+      }
+    };
+    video.play().then(() => {
+      renderFrame();
+    }).catch(() => {
+      setStatus("Não foi possível iniciar o vídeo. Dê play na gravação e tente novamente.");
+      if (recorder.state === "recording") recorder.stop();
+    });
   }
 
   function stopExport() {
+    if (animationFrameRef.current !== null) {
+      cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+    drawComposition();
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
   }
 
