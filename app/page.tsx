@@ -1,14 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Sparkles, Scissors, Captions, Download, Twitch, Gamepad2, Upload, Video } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Sparkles, Scissors, Captions, Download, Upload, Video, Play, Square } from "lucide-react";
 
 export default function Home() {
   const [gameFile, setGameFile] = useState<File | null>(null);
-  const [camFile, setCamFile] = useState<File | null>(null);
   const [gameUrl, setGameUrl] = useState("");
-  const [camUrl, setCamUrl] = useState("");
   const [status, setStatus] = useState("");
+  const [recording, setRecording] = useState(false);
+  const [outputUrl, setOutputUrl] = useState("");
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
 
   useEffect(() => {
     if (!gameFile) { setGameUrl(""); return; }
@@ -18,89 +22,125 @@ export default function Home() {
   }, [gameFile]);
 
   useEffect(() => {
-    if (!camFile) { setCamUrl(""); return; }
-    const url = URL.createObjectURL(camFile);
-    setCamUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [camFile]);
+    return () => { if (outputUrl) URL.revokeObjectURL(outputUrl); };
+  }, [outputUrl]);
 
   function handleGameFile(file?: File) {
     if (!file) return;
     if (!file.type.startsWith("video/")) { setStatus("Selecione um arquivo de vídeo válido."); return; }
     setGameFile(file);
-    setStatus("");
+    setOutputUrl("");
+    setStatus("Vídeo carregado. Dê play para conferir o recorte automático.");
   }
 
-  function handleCamFile(file?: File) {
-    if (!file) return;
-    if (!file.type.startsWith("video/")) { setStatus("Selecione um vídeo válido para a webcam."); return; }
-    setCamFile(file);
-    setStatus("");
+  function drawComposition() {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas || !video.videoWidth || !video.videoHeight) return;
+    const w = video.videoWidth;
+    const h = video.videoHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    // Webcam no canto superior esquerdo: remove a moldura e a faixa inferior.
+    const camX = w * 0.006;
+    const camY = h * 0.01;
+    const camW = w * 0.249;
+    const camH = h * 0.255;
+    ctx.fillStyle = "#080a14";
+    ctx.fillRect(0, 0, 720, 1280);
+    ctx.drawImage(video, camX, camY, camW, camH, 0, 0, 720, 480);
+
+    // Gameplay centralizado na metade inferior, sem incluir a webcam.
+    const gameW = h * 0.9;
+    const gameX = (w - gameW) / 2;
+    ctx.drawImage(video, gameX, 0, gameW, h, 0, 480, 720, 800);
+  }
+
+  function startExport() {
+    const canvas = canvasRef.current;
+    const video = videoRef.current;
+    if (!canvas || !video) return;
+    if (!("MediaRecorder" in window) || !canvas.captureStream) {
+      setStatus("Seu navegador não oferece gravação desta prévia. Tente usar o Chrome ou Edge atualizado.");
+      return;
+    }
+    const stream = canvas.captureStream(30);
+    const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+      ? "video/webm;codecs=vp9" : "video/webm";
+    const recorder = new MediaRecorder(stream, { mimeType: mime });
+    chunksRef.current = [];
+    recorder.ondataavailable = (event) => { if (event.data.size) chunksRef.current.push(event.data); };
+    recorder.onstop = () => {
+      const blob = new Blob(chunksRef.current, { type: "video/webm" });
+      setOutputUrl(URL.createObjectURL(blob));
+      setStatus("Clipe criado! Baixe o arquivo abaixo. Formato atual: WebM.");
+      setRecording(false);
+    };
+    recorderRef.current = recorder;
+    recorder.start();
+    setRecording(true);
+    setStatus("Gravando a composição em tempo real. Deixe o vídeo rodar até o ponto desejado e clique em Parar.");
+    video.play().catch(() => setStatus("Clique em play no vídeo para iniciar a reprodução."));
+  }
+
+  function stopExport() {
+    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
   }
 
   return <main className="shell">
     <header className="topbar">
       <div className="logo">POKELUK <span>CLIP AI</span></div>
-      <div className="statuspill">MVP • ENVIO DE VÍDEOS</div>
+      <div className="statuspill">RECORTE AUTOMÁTICO • BETA</div>
     </header>
 
     <section className="hero">
       <div className="eyebrow"><Sparkles size={14} style={{display:"inline",verticalAlign:"-2px"}}/> SEUS MELHORES MOMENTOS, EM UM SÓ LUGAR</div>
       <h1>Sua live merece virar<br/><span className="gradient">vários bons clipes.</span></h1>
-      <p>Envie sua gravação e veja a prévia vertical com webcam na parte superior e gameplay na parte inferior. Esta primeira etapa funciona direto no navegador.</p>
+      <p>Envie uma gravação com a webcam no canto superior esquerdo. O site separa a webcam sem a moldura e posiciona o gameplay abaixo, em formato vertical.</p>
     </section>
 
     <section className="layout">
       <div className="panel">
         <h2><Scissors size={18} style={{display:"inline",verticalAlign:"-3px",marginRight:8}}/>Enviar gravação</h2>
-        <p className="desc">Escolha os arquivos salvos no seu computador. O envio é local nesta versão: os vídeos não são enviados para um servidor.</p>
+        <p className="desc">Envie apenas o vídeo completo da live. O processamento desta versão acontece no seu navegador.</p>
 
-        <label className="field" htmlFor="game-video">1. Vídeo do gameplay <span className="required">*</span></label>
+        <label className="field" htmlFor="game-video">Vídeo da live <span className="required">*</span></label>
         <label className="uploadbox" htmlFor="game-video">
           <Upload size={22}/>
-          <strong>{gameFile ? gameFile.name : "Selecionar vídeo do gameplay"}</strong>
-          <small>{gameFile ? (gameFile.size / 1024 / 1024).toFixed(1) + " MB" : "Clique para escolher um arquivo de vídeo"}</small>
+          <strong>{gameFile ? gameFile.name : "Selecionar gravação da live"}</strong>
+          <small>{gameFile ? (gameFile.size / 1024 / 1024).toFixed(1) + " MB" : "A webcam deve estar no canto superior esquerdo"}</small>
         </label>
         <input className="fileinput" id="game-video" type="file" accept="video/*" onChange={e=>handleGameFile(e.target.files?.[0])}/>
 
-        <label className="field" htmlFor="cam-video">2. Vídeo da webcam <span className="optional">(opcional)</span></label>
-        <label className="uploadbox secondary-upload" htmlFor="cam-video">
-          <Video size={22}/>
-          <strong>{camFile ? camFile.name : "Selecionar vídeo da webcam"}</strong>
-          <small>{camFile ? (camFile.size / 1024 / 1024).toFixed(1) + " MB" : "Se tiver a webcam gravada separadamente, selecione aqui"}</small>
-        </label>
-        <input className="fileinput" id="cam-video" type="file" accept="video/*" onChange={e=>handleCamFile(e.target.files?.[0])}/>
-
-        <div className="two">
-          <div><label className="field" htmlFor="duration">Duração máxima do clipe</label><select className="control" id="duration" defaultValue="30"><option value="30">Até 30 segundos</option><option value="20">Até 20 segundos</option><option value="15">Até 15 segundos</option></select></div>
-          <div><label className="field" htmlFor="style">Formato</label><select className="control" id="style" defaultValue="vertical"><option value="vertical">Vertical 9:16</option><option value="horizontal">Horizontal 16:9</option></select></div>
-        </div>
-        <button className="primary" type="button" disabled={!gameFile} onClick={()=>setStatus("Vídeos carregados na prévia! A próxima etapa será criar os cortes e exportar o MP4.")}>Preparar prévia</button>
+        <div className="notice">Recorte padrão: webcam no alto à esquerda, sem moldura. Gameplay centralizado na parte inferior. O enquadramento é baseado na gravação de referência enviada.</div>
+        <button className="primary" type="button" disabled={!gameFile} onClick={()=>{setStatus("Prévia pronta. Use os controles do vídeo para conferir o enquadramento."); videoRef.current?.play();}}>Preparar prévia</button>
         {status && <div className="notice" role="status">{status}</div>}
-        <p className="privacy-note">Dica: para a montagem com duas imagens, grave o gameplay e a webcam em arquivos separados. Se sua gravação já tiver a webcam dentro dela, envie apenas o gameplay e confira a prévia.</p>
+        <div className="export-actions">
+          {!recording ? <button className="primary" type="button" disabled={!gameFile} onClick={startExport}><Play size={16}/> Criar clipe desta reprodução</button> :
+            <button className="ghost" type="button" onClick={stopExport}><Square size={16}/> Parar e finalizar clipe</button>}
+          {outputUrl && <a className="download-link" href={outputUrl} download="pokeluk-clip.webm"><Download size={16}/> Baixar clipe</a>}
+        </div>
+        <p className="privacy-note">Esta versão cria um arquivo WebM gravando a prévia em tempo real. A exportação MP4, seleção automática dos melhores momentos e rastreamento inteligente da ação ainda serão adicionados.</p>
       </div>
 
       <aside className="panel">
-        <h2>Prévia do clipe</h2>
-        <p className="desc">Webcam em cima e gameplay embaixo • composição 9:16.</p>
-        <div className="preview">
-          <div className="webcam">
-            {camUrl ? <video src={camUrl} controls muted playsInline /> : <div><Twitch size={25}/><br/>WEBCAM<br/><small>parte superior</small></div>}
-          </div>
-          <div className="game">
-            {gameUrl ? <video src={gameUrl} controls playsInline /> : <div><Gamepad2 size={28}/><br/>GAMEPLAY<br/><small>parte inferior</small></div>}
-            <div className="caption">Legenda automática aparecerá aqui</div>
-          </div>
+        <h2>Prévia vertical</h2>
+        <p className="desc">Webcam limpa em cima • gameplay embaixo • 9:16.</p>
+        <div className="preview preview-canvas">
+          <canvas ref={canvasRef} width={720} height={1280} />
+          {!gameUrl && <div className="preview-empty"><Video size={28}/><br/>ENVIE SUA LIVE<br/><small>prévia 9:16</small></div>}
         </div>
-        <div className="chips"><span className="chip">9:16 vertical</span><span className="chip">Até 30s</span><span className="chip">Legendas PT-BR</span></div>
-        {gameFile && <p className="file-ready"><span className="ready-dot"/> Gameplay pronto para pré-visualizar</p>}
+        <video ref={videoRef} src={gameUrl || undefined} controls playsInline onLoadedMetadata={drawComposition} onTimeUpdate={drawComposition} onPlay={drawComposition} className="source-video"/>
+        <div className="chips"><span className="chip">9:16 vertical</span><span className="chip">Webcam sem moldura</span><span className="chip">Gameplay centralizado</span></div>
+        {gameFile && <p className="file-ready"><span className="ready-dot"/> Gravação carregada</p>}
       </aside>
     </section>
 
     <section className="steps">
       <div className="step"><b><Sparkles size={15} style={{display:"inline",verticalAlign:"-3px"}}/> IA encontra</b><span>Próxima etapa: identificar reações, momentos engraçados e jogadas marcantes.</span></div>
-      <div className="step"><b><Captions size={15} style={{display:"inline",verticalAlign:"-3px"}}/> Legenda e layout</b><span>Organizar webcam em cima, jogo embaixo e legendas legíveis.</span></div>
-      <div className="step"><b><Download size={15} style={{display:"inline",verticalAlign:"-3px"}}/> Exporta</b><span>Preparar o MP4 vertical para TikTok, Reels e Shorts.</span></div>
+      <div className="step"><b><Captions size={15} style={{display:"inline",verticalAlign:"-3px"}}/> Legenda e layout</b><span>Adicionar legendas e aprimorar o enquadramento automático.</span></div>
+      <div className="step"><b><Download size={15} style={{display:"inline",verticalAlign:"-3px"}}/> Exporta</b><span>Converter para MP4 e preparar versões para cada plataforma.</span></div>
     </section>
     <footer className="foot">POKELUK CLIP AI • Construído para criadores de conteúdo</footer>
   </main>;
