@@ -49,7 +49,13 @@ export default function Home() {
     const camH = h * 0.255;
     ctx.fillStyle = "#080a14";
     ctx.fillRect(0, 0, 720, 1280);
-    ctx.drawImage(video, camX, camY, camW, camH, 0, 0, 720, 480);
+    // Mantém a proporção original da webcam, sem esticar o rosto.
+    const camScale = Math.min(720 / camW, 480 / camH);
+    const fittedW = camW * camScale;
+    const fittedH = camH * camScale;
+    const fittedX = (720 - fittedW) / 2;
+    const fittedY = (480 - fittedH) / 2;
+    ctx.drawImage(video, camX, camY, camW, camH, fittedX, fittedY, fittedW, fittedH);
 
     // Gameplay centralizado na metade inferior, sem incluir a webcam.
     const gameW = h * 0.9;
