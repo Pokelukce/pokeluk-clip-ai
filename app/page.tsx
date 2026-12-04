@@ -9,6 +9,11 @@ export default function Home() {
   const [status, setStatus] = useState("");
   const [recording, setRecording] = useState(false);
   const [outputUrl, setOutputUrl] = useState("");
+  const [clipStart, setClipStart] = useState(0);
+  const [clipEnd, setClipEnd] = useState(30);
+  const [duration, setDuration] = useState(0);
+  const [playhead, setPlayhead] = useState(0);
+  const [clipTitle, setClipTitle] = useState("Meu clipe");
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -31,7 +36,10 @@ export default function Home() {
     if (!file.type.startsWith("video/")) { setStatus("Selecione um arquivo de vídeo válido."); return; }
     setGameFile(file);
     setOutputUrl("");
-    setStatus("Vídeo carregado. Dê play para conferir o recorte automático.");
+    setClipStart(0);
+    setClipEnd(30);
+    setPlayhead(0);
+    setStatus("Vídeo carregado. Escolha o trecho na linha do tempo.");
   }
 
   function drawComposition() {
@@ -89,21 +97,27 @@ export default function Home() {
       setRecording(false);
     };
     recorderRef.current = recorder;
-    recorder.start(1000);
-    setRecording(true);
-    setStatus("Gravando em tempo real. Mantenha esta aba aberta e em primeiro plano até terminar.");
-    const renderFrame = () => {
-      drawComposition();
-      if (recorderRef.current?.state === "recording") {
-        animationFrameRef.current = requestAnimationFrame(renderFrame);
-      }
-    };
-    video.play().then(() => {
-      renderFrame();
-    }).catch(() => {
-      setStatus("Não foi possível iniciar o vídeo. Dê play na gravação e tente novamente.");
-      if (recorder.state === "recording") recorder.stop();
-    });
+    video.pause();
+    video.currentTime = Math.max(0, clipStart);
+    video.addEventListener("seeked", () => {
+      recorder.start(1000);
+      setRecording(true);
+      setStatus("Exportando somente o trecho selecionado. Mantenha esta aba aberta.");
+      const renderFrame = () => {
+        drawComposition();
+        if (video.currentTime >= clipEnd) {
+          stopExport();
+          return;
+        }
+        if (recorderRef.current?.state === "recording") {
+          animationFrameRef.current = requestAnimationFrame(renderFrame);
+        }
+      };
+      video.play().then(renderFrame).catch(() => {
+        setStatus("Não foi possível iniciar a reprodução. Tente novamente.");
+        if (recorder.state === "recording") recorder.stop();
+      });
+    }, { once: true });
   }
 
   function stopExport() {
@@ -140,15 +154,27 @@ export default function Home() {
         </label>
         <input className="fileinput" id="game-video" type="file" accept="video/*" onChange={e=>handleGameFile(e.target.files?.[0])}/>
 
-        <div className="notice">Recorte padrão: webcam no alto à esquerda, sem moldura. Gameplay centralizado na parte inferior. O enquadramento é baseado na gravação de referência enviada.</div>
-        <button className="primary" type="button" disabled={!gameFile} onClick={()=>{setStatus("Prévia pronta. Use os controles do vídeo para conferir o enquadramento."); videoRef.current?.play();}}>Preparar prévia</button>
+        <div className="notice">Recorte padrão: webcam no alto à esquerda, sem moldura. Gameplay centralizado na parte inferior.</div>
+        <h3 className="editor-heading">Editor de clipe</h3>
+        <label className="field" htmlFor="clip-title">Título do clipe</label>
+        <input className="control" id="clip-title" value={clipTitle} maxLength={80} onChange={e=>setClipTitle(e.target.value)} placeholder="Dê um nome para seu clipe"/>
+        <div className="timeline-head"><span>Selecionar trecho</span><span>{Math.max(0, clipEnd-clipStart).toFixed(1)}s selecionados</span></div>
+        <label className="field" htmlFor="clip-start">Início (segundos)</label>
+        <input className="control" id="clip-start" type="number" min="0" max={duration || undefined} step="0.5" value={clipStart} onChange={e=>setClipStart(Math.max(0, Math.min(Number(e.target.value), Math.max(0, clipEnd-0.5))))}/>
+        <label className="field" htmlFor="clip-end">Fim (segundos)</label>
+        <input className="control" id="clip-end" type="number" min={clipStart+0.5} max={duration || undefined} step="0.5" value={clipEnd} onChange={e=>setClipEnd(Math.max(clipStart+0.5, Math.min(Number(e.target.value), duration || Number(e.target.value))))}/>
+        <label className="field" htmlFor="timeline">Linha do tempo • posição: {playhead.toFixed(1)}s</label>
+        <input className="timeline" id="timeline" type="range" min="0" max={duration || 1} step="0.1" value={Math.min(playhead, duration || 0)} onChange={e=>{const t=Number(e.target.value);setPlayhead(t);if(videoRef.current)videoRef.current.currentTime=t;}}/>
+        <div className="timeline-actions">
+          <button className="ghost" type="button" disabled={!gameFile} onClick={()=>{if(videoRef.current){videoRef.current.currentTime=clipStart;videoRef.current.play();}}}><Play size={15}/> Pré-visualizar trecho</button>
+        </div>
         {status && <div className="notice" role="status">{status}</div>}
         <div className="export-actions">
           {!recording ? <button className="primary" type="button" disabled={!gameFile} onClick={startExport}><Play size={16}/> Criar clipe desta reprodução</button> :
             <button className="ghost" type="button" onClick={stopExport}><Square size={16}/> Parar e finalizar clipe</button>}
           {outputUrl && <a className="download-link" href={outputUrl} download="pokeluk-clip.webm"><Download size={16}/> Baixar clipe</a>}
         </div>
-        <p className="privacy-note">Esta versão cria um arquivo WebM gravando a prévia em tempo real. A exportação MP4, seleção automática dos melhores momentos e rastreamento inteligente da ação ainda serão adicionados.</p>
+        <p className="privacy-note">O editor permite escolher o início, o fim e o título do clipe. A exportação atual é WebM e acontece em tempo real; mantenha esta aba aberta durante o processo.</p>
       </div>
 
       <aside className="panel">
@@ -158,7 +184,7 @@ export default function Home() {
           <canvas ref={canvasRef} width={720} height={1280} />
           {!gameUrl && <div className="preview-empty"><Video size={28}/><br/>ENVIE SUA LIVE<br/><small>prévia 9:16</small></div>}
         </div>
-        <video ref={videoRef} src={gameUrl || undefined} controls playsInline onLoadedMetadata={drawComposition} onTimeUpdate={drawComposition} onPlay={drawComposition} className="source-video"/>
+        <video ref={videoRef} src={gameUrl || undefined} controls playsInline onLoadedMetadata={()=>{const d=videoRef.current?.duration || 0;setDuration(d);setClipEnd(Math.min(30,d));drawComposition();}} onTimeUpdate={()=>{drawComposition();if(videoRef.current)setPlayhead(videoRef.current.currentTime);}} onPlay={drawComposition} className="source-video"/>
         <div className="chips"><span className="chip">9:16 vertical</span><span className="chip">Webcam sem moldura</span><span className="chip">Gameplay centralizado</span></div>
         {gameFile && <p className="file-ready"><span className="ready-dot"/> Gravação carregada</p>}
       </aside>
