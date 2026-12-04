@@ -98,26 +98,25 @@ export default function Home() {
     };
     recorderRef.current = recorder;
     video.pause();
-    video.currentTime = Math.max(0, clipStart);
-    video.addEventListener("seeked", () => {
+    const beginSelectedRecording = () => {
       recorder.start(1000);
       setRecording(true);
       setStatus("Exportando somente o trecho selecionado. Mantenha esta aba aberta.");
       const renderFrame = () => {
         drawComposition();
-        if (video.currentTime >= clipEnd) {
-          stopExport();
-          return;
-        }
-        if (recorderRef.current?.state === "recording") {
-          animationFrameRef.current = requestAnimationFrame(renderFrame);
-        }
+        if (video.currentTime >= clipEnd) { stopExport(); return; }
+        if (recorderRef.current?.state === "recording") animationFrameRef.current = requestAnimationFrame(renderFrame);
       };
       video.play().then(renderFrame).catch(() => {
         setStatus("Não foi possível iniciar a reprodução. Tente novamente.");
         if (recorder.state === "recording") recorder.stop();
       });
-    }, { once: true });
+    };
+    if (Math.abs(video.currentTime - clipStart) < 0.05) beginSelectedRecording();
+    else {
+      video.addEventListener("seeked", beginSelectedRecording, { once: true });
+      video.currentTime = Math.max(0, clipStart);
+    }
   }
 
   function stopExport() {
